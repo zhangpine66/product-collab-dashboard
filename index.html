@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>产品体系协同问题看板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            primary: { DEFAULT: '#4a7cc9', light: '#e8f0fe', dark: '#2d5ba0' },
+            positive: { DEFAULT: '#52c41a', light: '#f0fbe8', dark: '#389e0d' },
+            warning: { DEFAULT: '#ed8a1f', light: '#fff5e6', dark: '#d4780c' },
+            surface: { DEFAULT: '#ffffff', dark: '#1e1f23' },
+            base: { DEFAULT: '#f5f6f8', dark: '#131416' },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.75;
+      transition: background-color 0.3s, color 0.3s;
+      overflow-x: hidden;
+    }
+    .nav-link { position: relative; white-space: nowrap; }
+    .nav-link.active { color: #4a7cc9; }
+    .nav-link.active::after {
+      content: '';
+      position: absolute;
+      bottom: -2px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: #4a7cc9;
+      border-radius: 1px;
+    }
+    .card-expand { max-height: 0; overflow: hidden; transition: max-height 0.4s ease, opacity 0.3s ease; opacity: 0; }
+    .card-expand.open { max-height: 3000px; opacity: 1; }
+    .flow-arrow { display: flex; align-items: center; gap: 0; flex-wrap: wrap; justify-content: center; }
+    .flow-step {
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      white-space: nowrap;
+      text-align: center;
+    }
+    .flow-connector {
+      width: 32px;
+      height: 2px;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .flow-connector::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      top: -4px;
+      border: solid;
+      border-width: 0 2px 2px 0;
+      padding: 3px;
+      transform: rotate(-45deg);
+    }
+    .dark .flow-connector { background: #4a7cc9; }
+    .dark .flow-connector::after { border-color: #4a7cc9; }
+    .flow-connector { background: #4a7cc9; }
+    .flow-connector::after { border-color: #4a7cc9; }
+    @media (max-width: 640px) {
+      .flow-arrow { flex-direction: column; align-items: center; }
+      .flow-connector { width: 2px; height: 24px; }
+      .flow-connector::after { right: -4px; top: auto; bottom: 0; transform: rotate(45deg); }
+    }
+    .highlight-block {
+      border-left: 4px solid #4a7cc9;
+      padding: 16px 20px;
+      border-radius: 0 8px 8px 0;
+    }
+    .quote-block {
+      border-left: 3px solid #4a7cc9;
+      padding: 12px 16px;
+      font-style: normal;
+      border-radius: 0 6px 6px 0;
+    }
+    .toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      padding: 10px 24px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      z-index: 100;
+      opacity: 0;
+      transition: opacity 0.3s, transform 0.3s;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .timeline-phase { position: relative; }
+    .timeline-phase::before {
+      content: '';
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      right: -50%;
+      height: 2px;
+      background: #4a7cc9;
+    }
+    .timeline-phase:last-child::before { display: none; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+    .dark ::-webkit-scrollbar-thumb { background: #444; }
+    .section-hidden { display: none !important; }
+    .simple-summary { display: none; }
+    body.simple-mode .simple-summary { display: block; }
+    body.simple-mode .full-detail { display: none; }
+  </style>
+</head>
+<body class="bg-base dark:bg-base-dark text-gray-800 dark:text-gray-200">
+  <!-- Toast -->
+  <div id="toast" class="toast bg-gray-800 dark:bg-gray-100 text-white dark:text-gray-800">已复制到剪贴板</div>
+
+  <!-- Navigation -->
+  <nav id="navbar" class="fixed top-0 left-0 right-0 z-50 bg-white/90 dark:bg-[#1e1f23]/90 backdrop-blur-md border-b border-gray-200/60 dark:border-gray-700/60">
+    <div class="max-w-6xl mx-auto px-4 flex items-center justify-between h-14">
+      <div class="flex items-center gap-1 overflow-x-auto hide-scrollbar flex-1 mr-4" id="nav-links">
+        <a href="#overview" class="nav-link px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-primary rounded-md transition-colors" data-section="overview">总览</a>
+        <a href="#product-focus" class="nav-link px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-primary rounded-md transition-colors" data-section="product-focus">产品关注</a>
+        <a href="#internal-collab" class="nav-link px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-primary rounded-md transition-colors" data-section="internal-collab">内部协同</a>
+        <a href="#product-comm" class="nav-link px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-primary rounded-md transition-colors" data-section="product-comm">产品传播</a>
+        <a href="#cases" class="nav-link px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-primary rounded-md transition-colors" data-section="cases">典型案例</a>
+        <a href="#mechanism" class="nav-link px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-primary rounded-md transition-colors" data-section="mechanism">建议机制</a>
+        <a href="#talk-scripts" class="nav-link px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-primary rounded-md transition-colors" data-section="talk-scripts">沟通话术</a>
+      </div>
+      <div class="flex items-center gap-2 flex-shrink-0">
+        <button onclick="toggleSimpleMode()" id="simple-btn" class="px-3 py-1.5 text-xs font-medium rounded-full border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors whitespace-nowrap">
+          <span id="simple-btn-text">精简模式</span>
+        </button>
+        <button onclick="toggleTheme()" class="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors" title="切换主题">
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+          <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 pt-20 pb-16">
+
+    <!-- Hero -->
+    <header class="text-center py-10 sm:py-14">
+      <span class="inline-block px-4 py-1.5 text-xs font-medium text-gray-400 dark:text-gray-500 bg-gray-100 dark:bg-gray-800 rounded-full mb-6 tracking-wide">饭桌交流版｜内部讨论｜非正式汇报</span>
+      <h1 class="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 dark:text-gray-100 mb-4 leading-tight">产品体系几个值得关注的协同问题</h1>
+      <p class="text-base sm:text-lg text-gray-500 dark:text-gray-400 max-w-3xl mx-auto leading-relaxed">不是单纯讲问题，而是希望把产品能力更好地转化为组织效率、用户认知和市场影响力</p>
+    </header>
+
+    <!-- ==================== 核心判断总览 ==================== -->
+    <section id="overview" class="mb-12 sm:mb-16">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="layout-grid" class="w-5 h-5 text-primary"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">核心判断总览</h2>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <!-- Card 1 -->
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 p-5 hover:shadow-md transition-shadow">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="w-8 h-8 rounded-lg bg-primary-light dark:bg-primary/20 flex items-center justify-center"><i data-lucide="eye" class="w-4 h-4 text-primary"></i></span>
+            <span class="text-xs font-medium text-primary px-2 py-0.5 bg-primary-light dark:bg-primary/10 rounded-full">议题一</span>
+          </div>
+          <h3 class="font-semibold text-gray-900 dark:text-gray-100 mb-2">产品下沉还可以更深入</h3>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">管理层需要有更多机会深入具体产品，而不仅是了解项目进度和结果。</p>
+          <div class="simple-summary text-sm text-primary font-medium">建议：建立轻量的产品深聊机制</div>
+          <a href="#product-focus" class="full-detail inline-flex items-center gap-1 text-sm text-primary font-medium hover:underline">
+            了解更多 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+        <!-- Card 2 -->
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 p-5 hover:shadow-md transition-shadow">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="w-8 h-8 rounded-lg bg-warning-light dark:bg-warning/20 flex items-center justify-center"><i data-lucide="users" class="w-4 h-4 text-warning"></i></span>
+            <span class="text-xs font-medium text-warning px-2 py-0.5 bg-warning-light dark:bg-warning/10 rounded-full">议题二</span>
+          </div>
+          <h3 class="font-semibold text-gray-900 dark:text-gray-100 mb-2">产品部门之间缺少横向连接</h3>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">各产品团队都积累了不少优秀实践，但这些经验没有在整个产品体系内充分流动。</p>
+          <div class="simple-summary text-sm text-primary font-medium">建议：建立跨产品线分享机制</div>
+          <a href="#internal-collab" class="full-detail inline-flex items-center gap-1 text-sm text-primary font-medium hover:underline">
+            了解更多 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+        <!-- Card 3 -->
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 p-5 hover:shadow-md transition-shadow">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="w-8 h-8 rounded-lg bg-warning-light dark:bg-warning/20 flex items-center justify-center"><i data-lucide="link-2" class="w-4 h-4 text-warning"></i></span>
+            <span class="text-xs font-medium text-warning px-2 py-0.5 bg-warning-light dark:bg-warning/10 rounded-full">议题三</span>
+          </div>
+          <h3 class="font-semibold text-gray-900 dark:text-gray-100 mb-2">产品与市场之间存在价值转化断层</h3>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">公司并不缺少好的产品能力，缺少的是把产品能力持续转化成用户认知和市场声量的中间机制。</p>
+          <div class="simple-summary text-sm text-primary font-medium">建议：建立产品运营或产品传播角色</div>
+          <a href="#product-comm" class="full-detail inline-flex items-center gap-1 text-sm text-primary font-medium hover:underline">
+            了解更多 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 议题一：产品关注 ==================== -->
+    <section id="product-focus" class="mb-12 sm:mb-16 full-detail">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="eye" class="w-5 h-5 text-primary"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">议题一：产品下沉还可以更深入</h2>
+      </div>
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden">
+        <!-- Core Conclusion -->
+        <div class="p-6 border-b border-gray-100 dark:border-gray-700/50">
+          <div class="highlight-block bg-primary-light dark:bg-primary/10">
+            <p class="text-base font-semibold text-gray-900 dark:text-gray-100">核心结论：管理层需要有更多机会深入具体产品，而不仅是了解项目进度和结果。</p>
+          </div>
+        </div>
+
+        <div class="p-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <!-- 现象 -->
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="search" class="w-4 h-4 text-primary"></i>现象
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>日常对关键产品细节的了解相对有限</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>围绕真实产品体验开展的深度讨论较少</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>行业竞品、关键场景和体验差异的交流不足</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>一线产品团队获得高层方向反馈的机会不够稳定</li>
+              </ul>
+            </div>
+            <!-- 潜在影响 -->
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="alert-triangle" class="w-4 h-4 text-warning"></i>潜在影响
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品决策与真实体验之间可能存在距离</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>管理层难以及时识别真正有价值的亮点</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品团队无法快速获得方向判断</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>关键能力容易停留在项目汇报层面</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Expand -->
+          <button onclick="toggleExpand(this)" class="flex items-center gap-1.5 text-sm text-primary font-medium mb-4 hover:underline">
+            <i data-lucide="chevron-down" class="w-4 h-4 expand-icon transition-transform"></i>查看建议方案
+          </button>
+          <div class="card-expand">
+            <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-5 mb-4">
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="lightbulb" class="w-4 h-4 text-primary"></i>建议：建立轻量的产品深聊机制
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>每月选择一个重点产品或重点场景</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>不讲完整项目进度，只讲产品体验、用户问题和竞品差异</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>产品负责人、一线产品经理和相关管理者共同参加</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>单次控制在 30 至 45 分钟</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>通过真实车辆、视频或用户案例进行交流</li>
+              </ul>
+            </div>
+            <div class="quote-block bg-primary-light/50 dark:bg-primary/5 text-sm text-gray-700 dark:text-gray-300">
+              <p class="font-medium text-gray-500 dark:text-gray-400 text-xs mb-1">推荐表达</p>
+              "现在产品线很多，老板需要关注的事情也很多。我们是不是可以增加一些围绕具体产品体验的深聊，让管理层更快了解真实情况，我们也能及时获得方向反馈。"
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 议题二：内部协同 ==================== -->
+    <section id="internal-collab" class="mb-12 sm:mb-16 full-detail">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="users" class="w-5 h-5 text-warning"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">议题二：产品部门之间缺少横向连接</h2>
+      </div>
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden">
+        <div class="p-6 border-b border-gray-100 dark:border-gray-700/50">
+          <div class="highlight-block bg-warning-light dark:bg-warning/10" style="border-left-color: #ed8a1f;">
+            <p class="text-base font-semibold text-gray-900 dark:text-gray-100">核心结论：各产品团队都积累了不少优秀实践，但这些经验没有在整个产品体系内充分流动。</p>
+          </div>
+        </div>
+        <div class="p-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="search" class="w-4 h-4 text-warning"></i>现象
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>各产品团队更关注自己负责的业务</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>对其他产品方向的项目、亮点和方法了解有限</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>缺少固定的案例分享和跨团队复盘</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>一些优秀经验只停留在单个部门内部</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>不同团队可能重复探索相似问题</li>
+              </ul>
+            </div>
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="alert-triangle" class="w-4 h-4 text-warning"></i>潜在影响
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>重复建设和重复试错</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>优秀方法无法快速复制</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>部门之间协同成本增加</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品体系难以形成统一认知</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>团队成员缺少对整体产品版图的理解</li>
+              </ul>
+            </div>
+          </div>
+
+          <button onclick="toggleExpand(this)" class="flex items-center gap-1.5 text-sm text-primary font-medium mb-4 hover:underline">
+            <i data-lucide="chevron-down" class="w-4 h-4 expand-icon transition-transform"></i>查看建议方案
+          </button>
+          <div class="card-expand">
+            <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-5 mb-4">
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="lightbulb" class="w-4 h-4 text-primary"></i>建议：建立跨产品线分享机制
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>每月一次产品案例分享</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>每次只讲一个有代表性的案例</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>内容包括问题、判断、方案、结果和踩过的坑</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>邀请不同产品线轮流分享</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>形成简单案例库，便于后续查询</li>
+                <li class="flex items-start gap-2"><span class="text-primary">•</span>不做大型会议，不要求复杂材料</li>
+              </ul>
+            </div>
+            <div class="quote-block bg-warning-light/50 dark:bg-warning/5 text-sm text-gray-700 dark:text-gray-300" style="border-left-color: #ed8a1f;">
+              <p class="font-medium text-gray-500 dark:text-gray-400 text-xs mb-1">推荐表达</p>
+              "各团队其实都有不少好的工作，但大家互相不太了解。如果有一个轻量的横向分享机制，可以让优秀经验更快复制，也减少重复摸索。"
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 议题三：产品传播 ==================== -->
+    <section id="product-comm" class="mb-12 sm:mb-16 full-detail">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="link-2" class="w-5 h-5 text-warning"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">议题三：产品与市场之间存在价值转化断层</h2>
+      </div>
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden">
+        <div class="p-6 border-b border-gray-100 dark:border-gray-700/50">
+          <div class="highlight-block bg-warning-light dark:bg-warning/10" style="border-left-color: #ed8a1f;">
+            <p class="text-base font-semibold text-gray-900 dark:text-gray-100">核心结论：公司并不缺少好的产品能力，缺少的是把产品能力持续转化成用户认知和市场声量的中间机制。</p>
+          </div>
+        </div>
+        <div class="p-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="search" class="w-4 h-4 text-warning"></i>现象
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>市场不一定及时了解产品最近上线了什么</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品不完全清楚市场正在对外传播什么</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品功能没有被转化成用户容易理解的价值</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品亮点缺少统一、持续的提炼和包装</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>用户和市场反馈没有稳定地回流到产品团队</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>面对行业热点时，反应速度和传播效率不足</li>
+              </ul>
+            </div>
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="alert-triangle" class="w-4 h-4 text-warning"></i>潜在影响
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品领先没有转化成市场领先</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>用户不知道产品真正强在哪里</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>主机厂难以完整理解产品价值</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>市场传播与实际能力之间可能脱节</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品团队无法及时获得真实用户反馈</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>已投入研发资源的功能，没有释放完整商业价值</li>
+              </ul>
+            </div>
+          </div>
+
+          <button onclick="toggleExpand(this)" class="flex items-center gap-1.5 text-sm text-primary font-medium mb-4 hover:underline">
+            <i data-lucide="chevron-down" class="w-4 h-4 expand-icon transition-transform"></i>查看建议方案
+          </button>
+          <div class="card-expand">
+            <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-5 mb-4">
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="lightbulb" class="w-4 h-4 text-primary"></i>建议：建立产品运营或产品传播角色
+              </h4>
+              <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">这个角色不是简单做宣传，而是连接产品、测试、市场、主机厂和终端用户。</p>
+              <h5 class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2">核心职责</h5>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm text-gray-600 dark:text-gray-400">
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>挖掘产品亮点</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>提炼用户价值</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>把技术语言转化成用户语言</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>组织产品内容生产</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>推动重大功能传播</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>跟进行业热点</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>收集用户和市场反馈</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>将反馈反哺产品迭代</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>建立产品价值资料库</span>
+                <span class="flex items-center gap-1.5"><span class="text-primary">•</span>协调产品、测试和市场节奏</span>
+              </div>
+            </div>
+            <div class="quote-block bg-warning-light/50 dark:bg-warning/5 text-sm text-gray-700 dark:text-gray-300" style="border-left-color: #ed8a1f;">
+              <p class="font-medium text-gray-500 dark:text-gray-400 text-xs mb-1">推荐表达</p>
+              "这可能不是产品或者市场任何一方的问题，而是中间缺少一个明确角色，把产品能力转化成用户能听懂的价值，同时把市场和用户声音带回产品团队。"
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 典型案例 ==================== -->
+    <section id="cases" class="mb-12 sm:mb-16">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="file-text" class="w-5 h-5 text-primary"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">典型案例</h2>
+      </div>
+
+      <!-- 案例一：全场景靠边停车 -->
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden mb-6">
+        <div class="p-6 border-b border-gray-100 dark:border-gray-700/50">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="text-xs font-medium text-primary px-2 py-0.5 bg-primary-light dark:bg-primary/10 rounded-full">案例一</span>
+            <span class="text-xs text-gray-400">全场景靠边停车</span>
+          </div>
+          <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-2">产品已经形成差异化，但亮点没有被充分放大</h3>
+          <p class="text-sm text-gray-500 dark:text-gray-400">行车产品在 Q1 上线了全场景靠边停车能力。</p>
+        </div>
+        <div class="p-6">
+          <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">主要能力</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+            <div class="flex items-center gap-3 p-3 rounded-lg bg-primary-light/60 dark:bg-primary/10">
+              <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0">1</span>
+              <span class="text-sm text-gray-700 dark:text-gray-300">高速场景智能靠边停车</span>
+            </div>
+            <div class="flex items-center gap-3 p-3 rounded-lg bg-primary-light/60 dark:bg-primary/10">
+              <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0">2</span>
+              <span class="text-sm text-gray-700 dark:text-gray-300">通过 ELA 语音发起终点靠边停车</span>
+            </div>
+            <div class="flex items-center gap-3 p-3 rounded-lg bg-primary-light/60 dark:bg-primary/10">
+              <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0">3</span>
+              <span class="text-sm text-gray-700 dark:text-gray-300">到达导航终点后的靠边停车</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2 flex items-center gap-2">
+                <i data-lucide="star" class="w-4 h-4 text-primary"></i>产品判断
+              </h4>
+              <p class="text-sm text-gray-600 dark:text-gray-400">按照目前掌握的行业信息，能够同时覆盖以上多类靠边停车场景的产品非常少，我们具备较强的差异化竞争力。</p>
+            </div>
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2 flex items-center gap-2">
+                <i data-lucide="alert-circle" class="w-4 h-4 text-warning"></i>问题
+              </h4>
+              <ul class="space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>功能上线后没有形成集中传播</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>没有提炼成用户容易记忆的产品标签</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>用户难以感知这项能力的完整价值</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>主机厂和内部其他团队也不一定充分了解其领先性</li>
+              </ul>
+            </div>
+          </div>
+
+          <button onclick="toggleExpand(this)" class="flex items-center gap-1.5 text-sm text-primary font-medium mb-4 hover:underline full-detail">
+            <i data-lucide="chevron-down" class="w-4 h-4 expand-icon transition-transform"></i>查看价值建议
+          </button>
+          <div class="card-expand full-detail">
+            <div class="quote-block bg-primary-light/50 dark:bg-primary/5 text-sm text-gray-700 dark:text-gray-300 mb-5">
+              <p class="font-medium text-gray-500 dark:text-gray-400 text-xs mb-1">建议将产品价值表达为</p>
+              "从高速紧急场景，到语音发起，再到导航终点，车辆能够在更多真实场景中帮助用户安全、自然地完成靠边停车。"
+            </div>
+
+            <div class="bg-gray-900 dark:bg-gray-800 text-white rounded-lg p-5 mb-5 text-center">
+              <p class="text-base sm:text-lg font-semibold leading-relaxed">产品已经做出了领先能力，<br class="sm:hidden">但还没有转化成足够强的用户认知。</p>
+            </div>
+
+            <!-- Value Chain -->
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-4 text-center">价值转化链路</h4>
+            <div class="flow-arrow mb-2">
+              <span class="flow-step bg-primary-light dark:bg-primary/20 text-primary">产品功能</span>
+              <span class="flow-connector"></span>
+              <span class="flow-step bg-primary-light dark:bg-primary/20 text-primary">场景价值</span>
+              <span class="flow-connector"></span>
+              <span class="flow-step bg-primary-light dark:bg-primary/20 text-primary">用户语言</span>
+              <span class="flow-connector"></span>
+              <span class="flow-step bg-primary-light dark:bg-primary/20 text-primary">内容传播</span>
+              <span class="flow-connector"></span>
+              <span class="flow-step bg-primary-light dark:bg-primary/20 text-primary">用户认知</span>
+              <span class="flow-connector"></span>
+              <span class="flow-step bg-primary text-white">市场声量</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 案例二：重庆挂壁公路 -->
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden mb-6">
+        <div class="p-6 border-b border-gray-100 dark:border-gray-700/50">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="text-xs font-medium text-warning px-2 py-0.5 bg-warning-light dark:bg-warning/10 rounded-full">案例二</span>
+            <span class="text-xs text-gray-400">重庆挂壁公路热点</span>
+          </div>
+          <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-2">行业热点出现后，需要更快完成判断、验证和传播</h3>
+          <p class="text-sm text-gray-500 dark:text-gray-400">特斯拉 FSD 在重庆挂壁公路的测试视频获得较高关注，并被特斯拉官方及马斯克进一步传播，快速形成行业热点。</p>
+        </div>
+        <div class="p-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="trending-up" class="w-4 h-4 text-positive"></i>外部优秀做法
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-positive mt-2 flex-shrink-0"></span>地平线市场团队快速识别热点</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-positive mt-2 flex-shrink-0"></span>当天安排车辆前往同一路段测试</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-positive mt-2 flex-shrink-0"></span>快速完成产品能力验证</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-positive mt-2 flex-shrink-0"></span>在较短周期内完成视频制作和传播</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-positive mt-2 flex-shrink-0"></span>借助特斯拉热点展示国内智驾方案的能力</li>
+              </ul>
+            </div>
+            <div>
+              <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <i data-lucide="info" class="w-4 h-4 text-primary"></i>客观看待热点营销
+              </h4>
+              <ul class="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>提高品牌和产品声量</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>让行业看到产品能力</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>强化技术形象</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>利用已有热点降低传播成本</li>
+                <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0"></span>为主机厂和终端用户提供能力证明</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 mb-6 full-detail">
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">我们的现状</h4>
+            <ul class="space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
+              <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>产品未必没有能力，很多复杂场景可能也有不错表现</li>
+              <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>但外部用户不知道</li>
+              <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>用户端声量相对较小</li>
+              <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 flex-shrink-0"></span>缺少快速识别和响应热点的固定机制</li>
+            </ul>
+          </div>
+
+          <div class="bg-gray-900 dark:bg-gray-800 text-white rounded-lg p-5 mb-5 text-center">
+            <p class="text-base sm:text-lg font-semibold leading-relaxed">我们不是没有能力，<br class="sm:hidden">而是外部不知道我们有能力。</p>
+          </div>
+
+          <!-- Hot Topic Response Flow -->
+          <button onclick="toggleExpand(this)" class="flex items-center gap-1.5 text-sm text-primary font-medium mb-4 hover:underline full-detail">
+            <i data-lucide="chevron-down" class="w-4 h-4 expand-icon transition-transform"></i>查看建议热点响应流程
+          </button>
+          <div class="card-expand full-detail">
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-4 text-center">建议热点响应流程</h4>
+            <div class="flow-arrow">
+              <span class="flow-step bg-warning-light dark:bg-warning/20 text-warning-dark dark:text-warning">行业热点出现</span>
+              <span class="flow-connector" style="background:#ed8a1f"></span>
+              <span class="flow-step bg-warning-light dark:bg-warning/20 text-warning-dark dark:text-warning">市场识别机会</span>
+              <span class="flow-connector" style="background:#ed8a1f"></span>
+              <span class="flow-step bg-warning-light dark:bg-warning/20 text-warning-dark dark:text-warning">产品判断价值</span>
+              <span class="flow-connector" style="background:#ed8a1f"></span>
+              <span class="flow-step bg-warning-light dark:bg-warning/20 text-warning-dark dark:text-warning">测试快速验证</span>
+              <span class="flow-connector" style="background:#ed8a1f"></span>
+              <span class="flow-step bg-warning-light dark:bg-warning/20 text-warning-dark dark:text-warning">运营提炼内容</span>
+              <span class="flow-connector" style="background:#ed8a1f"></span>
+              <span class="flow-step bg-warning-light dark:bg-warning/20 text-warning-dark dark:text-warning">市场完成传播</span>
+              <span class="flow-connector" style="background:#ed8a1f"></span>
+              <span class="flow-step bg-warning dark:bg-warning text-white">收集反馈</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 正向案例：智驾大赛 -->
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden border-l-4 border-l-positive">
+        <div class="p-6 border-b border-gray-100 dark:border-gray-700/50">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="text-xs font-medium text-positive px-2 py-0.5 bg-positive-light dark:bg-positive/10 rounded-full flex items-center gap-1">
+              <i data-lucide="check-circle" class="w-3 h-3"></i>正向案例
+            </span>
+            <span class="text-xs text-gray-400">智驾大赛</span>
+          </div>
+          <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">智驾大赛已经证明，跨部门协同是可以做好的</h3>
+        </div>
+        <div class="p-6">
+          <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+            <i data-lucide="check" class="w-4 h-4 text-positive"></i>已经改善的内容
+          </h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-6">
+            <span class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400"><i data-lucide="check" class="w-3.5 h-3.5 text-positive flex-shrink-0"></i>前期更加重视版本准备</span>
+            <span class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400"><i data-lucide="check" class="w-3.5 h-3.5 text-positive flex-shrink-0"></i>提前开展测试和重点场景摸底</span>
+            <span class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400"><i data-lucide="check" class="w-3.5 h-3.5 text-positive flex-shrink-0"></i>关注竞品能力和比赛规则</span>
+            <span class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400"><i data-lucide="check" class="w-3.5 h-3.5 text-positive flex-shrink-0"></i>比赛后分析重点问题</span>
+            <span class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400"><i data-lucide="check" class="w-3.5 h-3.5 text-positive flex-shrink-0"></i>对比自身与竞品的差异</span>
+            <span class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400"><i data-lucide="check" class="w-3.5 h-3.5 text-positive flex-shrink-0"></i>识别后续产品优化方向</span>
+          </div>
+
+          <div class="highlight-block bg-positive-light dark:bg-positive/10 mb-5" style="border-left-color: #52c41a;">
+            <p class="text-sm font-semibold text-gray-800 dark:text-gray-200">核心判断：团队不是缺少协同能力，而是目前协同更多集中在比赛和专项节点。</p>
+          </div>
+
+          <button onclick="toggleExpand(this)" class="flex items-center gap-1.5 text-sm text-primary font-medium mb-4 hover:underline full-detail">
+            <i data-lucide="chevron-down" class="w-4 h-4 expand-icon transition-transform"></i>查看复制方向
+          </button>
+          <div class="card-expand full-detail">
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">把智驾大赛的协同模式，复制到：</h4>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-5">
+              <span class="text-center px-3 py-2 rounded-lg bg-positive-light dark:bg-positive/10 text-sm text-gray-700 dark:text-gray-300">重大功能上线</span>
+              <span class="text-center px-3 py-2 rounded-lg bg-positive-light dark:bg-positive/10 text-sm text-gray-700 dark:text-gray-300">产品亮点传播</span>
+              <span class="text-center px-3 py-2 rounded-lg bg-positive-light dark:bg-positive/10 text-sm text-gray-700 dark:text-gray-300">行业热点响应</span>
+              <span class="text-center px-3 py-2 rounded-lg bg-positive-light dark:bg-positive/10 text-sm text-gray-700 dark:text-gray-300">用户反馈分析</span>
+              <span class="text-center px-3 py-2 rounded-lg bg-positive-light dark:bg-positive/10 text-sm text-gray-700 dark:text-gray-300">主机厂产品沟通</span>
+              <span class="text-center px-3 py-2 rounded-lg bg-positive-light dark:bg-positive/10 text-sm text-gray-700 dark:text-gray-300">日常竞品对标</span>
+            </div>
+            <div class="bg-gray-900 dark:bg-gray-800 text-white rounded-lg p-5 text-center">
+              <p class="text-base sm:text-lg font-semibold">把专项协同能力，转化成日常组织能力。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 建议机制 ==================== -->
+    <section id="mechanism" class="mb-12 sm:mb-16 full-detail">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="settings" class="w-5 h-5 text-primary"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">建议机制：轻量启动方案</h2>
+      </div>
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 p-6">
+        <!-- Three Phase Roadmap -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-0 relative">
+          <!-- Phase line (desktop) -->
+          <div class="hidden md:block absolute top-8 left-[16.67%] right-[16.67%] h-0.5 bg-primary/30 z-0"></div>
+
+          <!-- Phase 1 -->
+          <div class="relative z-10 text-center px-4 mb-8 md:mb-0">
+            <div class="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center mx-auto mb-3 text-sm font-bold shadow-md">1</div>
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-1">第一阶段：明确专人</h4>
+            <span class="text-xs text-primary font-medium">1 至 2 个月</span>
+            <ul class="text-left mt-3 space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>从现有人员中明确接口人</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>每周同步重点功能和行业热点</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>选择 1～2 个产品亮点试点传播</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>建立简单的产品亮点清单</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>收集传播效果和用户反馈</li>
+            </ul>
+          </div>
+          <!-- Phase 2 -->
+          <div class="relative z-10 text-center px-4 mb-8 md:mb-0 border-t md:border-t-0 border-gray-100 dark:border-gray-700/50 pt-6 md:pt-0">
+            <div class="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center mx-auto mb-3 text-sm font-bold shadow-md">2</div>
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-1">第二阶段：建立机制</h4>
+            <span class="text-xs text-primary font-medium">2 至 3 个月</span>
+            <ul class="text-left mt-3 space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>建立重大功能传播流程</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>建立热点快速响应流程</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>建立用户反馈回流机制</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>形成产品价值表达模板</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>建立产品、测试、市场周度沟通机制</li>
+            </ul>
+          </div>
+          <!-- Phase 3 -->
+          <div class="relative z-10 text-center px-4 border-t md:border-t-0 border-gray-100 dark:border-gray-700/50 pt-6 md:pt-0">
+            <div class="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center mx-auto mb-3 text-sm font-bold shadow-md">3</div>
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-1">第三阶段：判断是否组织化</h4>
+            <span class="text-xs text-primary font-medium">根据试点结果评估</span>
+            <ul class="text-left mt-3 space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>是否需要专职产品运营岗位</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>是否需要产品传播小组</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>岗位放在产品还是市场部门</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>如何设置目标和考核方式</li>
+              <li class="flex items-start gap-2"><span class="text-primary">•</span>如何避免成为单纯宣传岗位</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-5 border-t border-gray-100 dark:border-gray-700/50">
+          <div class="highlight-block bg-primary-light dark:bg-primary/10 text-center">
+            <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">关键原则：先跑通机制，再决定是否扩充组织。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 沟通话术 ==================== -->
+    <section id="talk-scripts" class="mb-12 sm:mb-16 full-detail">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="message-circle" class="w-5 h-5 text-primary"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">饭桌交流话术</h2>
+      </div>
+      <div class="space-y-3">
+        <!-- Script Cards -->
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">1</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">开场</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"我最近在工作中有几个感受，不完全是某个团队的问题，更多是产品体系做大以后，协同机制可能需要跟着升级。我想从一线视角提供几个现象和建议，供您参考。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">2</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">议题一：产品下沉</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"现在产品线比较多，管理层需要关注的事情也很多。我感觉围绕具体产品体验和竞品差异的交流，还可以再多一些。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">3</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">议题二：横向连接</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"各个产品团队其实都做了不少优秀工作，但团队之间互相了解得不算多，有些好的经验没有充分流动起来。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">4</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">议题三：产品与市场</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"我感觉现在产品和市场之间还有一点断层。产品做出了能力，但没有完全转化成用户认知；市场和用户的反馈，也没有稳定地回到产品团队。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">5</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">引入案例：全场景靠边停车</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"比如我们 Q1 上线的全场景靠边停车，其实是一个很有差异化的能力，但这个亮点没有被集中提炼和传播，很多用户并不知道我们已经做到了什么程度。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">6</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">引入案例：挂壁公路</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"最近特斯拉 FSD 在重庆挂壁公路形成热点后，外部团队响应得很快。它不一定直接带来用户转化，但可以借助热点快速提升产品声量。我们不是没有类似能力，而是外部不一定知道。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-positive-light dark:bg-positive/20 flex items-center justify-center text-xs font-bold text-positive flex-shrink-0">7</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">引入正向案例：智驾大赛</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"当然，最近智驾大赛这件事我们已经做得明显更好了，包括赛前准备、提前测试以及赛后竞品分析。这说明协同机制只要明确，是能够跑起来的。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">8</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">提出建议</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"前期不一定马上成立新团队，可以先明确一个产品运营或产品传播接口，用几个重点项目跑通机制，再判断是否需要正式组织化。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 overflow-hidden script-card">
+          <button onclick="toggleScriptCard(this)" class="w-full p-4 flex items-center justify-between text-left">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full bg-primary-light dark:bg-primary/20 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">9</span>
+              <span class="text-sm font-medium text-gray-900 dark:text-gray-100">收尾</span>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 expand-icon transition-transform"></i>
+          </button>
+          <div class="card-expand">
+            <div class="px-4 pb-4">
+              <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4 relative">
+                <p class="text-sm text-gray-700 dark:text-gray-300 pr-8">"我的核心想法不是增加流程，而是希望我们已经做出来的产品能力，能够更快被老板理解、被团队共享、被市场讲清楚，最后被用户真正感知。"</p>
+                <button onclick="copyScript(this)" class="absolute top-3 right-3 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 transition-colors" title="复制话术">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Copy All -->
+        <div class="text-center pt-2">
+          <button onclick="copyAllScripts()" class="inline-flex items-center gap-2 px-5 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark transition-colors shadow-sm">
+            <i data-lucide="clipboard-list" class="w-4 h-4"></i>复制全部话术
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 交流注意事项 ==================== -->
+    <section class="mb-12 sm:mb-16 full-detail">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="shield-check" class="w-5 h-5 text-primary"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">交流时的注意事项</h2>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- 建议说法 -->
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 p-5">
+          <div class="flex items-center gap-2 mb-4">
+            <span class="w-6 h-6 rounded-full bg-positive-light dark:bg-positive/20 flex items-center justify-center"><i data-lucide="check" class="w-3.5 h-3.5 text-positive"></i></span>
+            <h3 class="text-sm font-semibold text-positive">建议说法</h3>
+          </div>
+          <ul class="space-y-2.5">
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>还有进一步提升空间</li>
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>可以考虑建立轻量机制</li>
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>这不是某一个团队的问题</li>
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>目前缺少明确的中间角色</li>
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>我们已经有一些正向实践</li>
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>可以先从小范围试点开始</li>
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>希望把优秀经验复制出去</li>
+            <li class="text-sm text-gray-700 dark:text-gray-300 flex items-start gap-2"><span class="w-1 h-1 rounded-full bg-positive mt-2.5 flex-shrink-0"></span>希望让产品价值被用户真正感知</li>
+          </ul>
+        </div>
+        <!-- 避免说法 -->
+        <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 p-5">
+          <div class="flex items-center gap-2 mb-4">
+            <span class="w-6 h-6 rounded-full bg-warning-light dark:bg-warning/20 flex items-center justify-center"><i data-lucide="x" class="w-3.5 h-3.5 text-warning"></i></span>
+            <h3 class="text-sm font-semibold text-warning">避免说法</h3>
+          </div>
+          <ul class="space-y-2.5">
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>老板不懂产品</li>
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>市场根本不知道产品在做什么</li>
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>产品部门之间完全不交流</li>
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>市场宣传能力不行</li>
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>这么好的功能都不会宣传</li>
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>必须马上成立新部门</li>
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>其他公司都比我们做得好</li>
+            <li class="text-sm text-gray-500 dark:text-gray-500 flex items-start gap-2 line-through decoration-gray-300 dark:decoration-gray-600"><span class="w-1 h-1 rounded-full bg-warning mt-2.5 flex-shrink-0"></span>这个问题是谁造成的</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 交流顺序建议 ==================== -->
+    <section class="mb-12 sm:mb-16 full-detail">
+      <div class="flex items-center gap-2 mb-6">
+        <i data-lucide="list-ordered" class="w-5 h-5 text-primary"></i>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">交流顺序建议</h2>
+      </div>
+      <div class="bg-white dark:bg-surface-dark rounded-xl shadow-sm border border-gray-100 dark:border-gray-700/50 p-6">
+        <div class="space-y-3 mb-6">
+          <div class="flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">1</span>
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-gray-100">先讲产品部门内部缺少分享</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">2</span>
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-gray-100">再讲产品与市场之间的断层</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">3</span>
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-gray-100">用全场景靠边停车举例</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">4</span>
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-gray-100">用挂壁公路热点做行业对标</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-positive text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">5</span>
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-gray-100">用智驾大赛说明团队已经在改善</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">6</span>
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-gray-100">最后再提出产品深聊机制</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">7</span>
+            <div>
+              <p class="text-sm font-medium text-gray-900 dark:text-gray-100">收束到具体、轻量、可试点的建议</p>
+            </div>
+          </div>
+        </div>
+        <div class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
+          <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2 flex items-center gap-1.5">
+            <i data-lucide="info" class="w-3.5 h-3.5"></i>为什么用这个顺序
+          </h4>
+          <p class="text-sm text-gray-600 dark:text-gray-400">先谈组织机制，比直接谈老板对产品关注不足更容易进入状态。等交流氛围建立以后，再自然提出希望管理层增加产品深聊，而不是一开始就让老板感到被评价。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 最终总结 ==================== -->
+    <section id="summary" class="mb-16">
+      <div class="bg-gray-900 dark:bg-gray-800 rounded-2xl p-8 sm:p-10 text-white">
+        <h2 class="text-xl sm:text-2xl font-bold text-center mb-6 leading-tight">我们当前并不缺少产品能力<br>真正需要补齐的是三种连接</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+          <div class="bg-white/10 rounded-xl p-5 text-center backdrop-blur-sm">
+            <div class="w-10 h-10 rounded-full bg-primary/30 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="eye" class="w-5 h-5 text-primary-light"></i>
+            </div>
+            <p class="text-sm font-medium text-gray-200">管理层与具体产品<br>之间的连接</p>
+          </div>
+          <div class="bg-white/10 rounded-xl p-5 text-center backdrop-blur-sm">
+            <div class="w-10 h-10 rounded-full bg-warning/30 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="users" class="w-5 h-5 text-warning-light"></i>
+            </div>
+            <p class="text-sm font-medium text-gray-200">不同产品团队<br>之间的连接</p>
+          </div>
+          <div class="bg-white/10 rounded-xl p-5 text-center backdrop-blur-sm">
+            <div class="w-10 h-10 rounded-full bg-positive/30 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="link-2" class="w-5 h-5 text-positive-light"></i>
+            </div>
+            <p class="text-sm font-medium text-gray-200">产品能力与市场用户<br>之间的连接</p>
+          </div>
+        </div>
+        <div class="text-center">
+          <p class="text-sm text-gray-400 mb-4">最终目标不是增加更多会议和流程，而是——</p>
+          <div class="space-y-2">
+            <p class="text-base sm:text-lg font-semibold text-gray-100">让好的产品被看见</p>
+            <p class="text-base sm:text-lg font-semibold text-gray-100">让好的经验被复制</p>
+            <p class="text-base sm:text-lg font-semibold text-gray-100">让用户声音被听见</p>
+            <p class="text-base sm:text-lg font-semibold text-white">让产品领先真正转化为市场领先</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-gray-200 dark:border-gray-700/50 py-6 text-center">
+    <p class="text-xs text-gray-400 dark:text-gray-600">饭桌交流版｜仅供内部讨论</p>
+  </footer>
+
+  <script>
+    // Initialize Lucide icons
+    lucide.createIcons();
+
+    // ====== Theme Toggle ======
+    function toggleTheme() {
+      document.documentElement.classList.toggle('dark');
+      localStorage.setItem('theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+      lucide.createIcons();
+    }
+    if (localStorage.getItem('theme') === 'dark' || (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    }
+
+    // ====== Simple Mode Toggle ======
+    let isSimpleMode = false;
+    function toggleSimpleMode() {
+      isSimpleMode = !isSimpleMode;
+      document.body.classList.toggle('simple-mode', isSimpleMode);
+      document.getElementById('simple-btn-text').textContent = isSimpleMode ? '完整内容' : '精简模式';
+
+      const fullDetailSections = document.querySelectorAll('.full-detail');
+      fullDetailSections.forEach(el => {
+        if (el.tagName === 'SECTION') {
+          el.classList.toggle('section-hidden', isSimpleMode);
+        }
+      });
+
+      lucide.createIcons();
+      if (isSimpleMode) window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ====== Expand/Collapse (Detail Cards) ======
+    function toggleExpand(btn) {
+      const expandContent = btn.nextElementSibling;
+      const icon = btn.querySelector('.expand-icon');
+      expandContent.classList.toggle('open');
+      if (icon) icon.style.transform = expandContent.classList.contains('open') ? 'rotate(180deg)' : '';
+    }
+
+    // ====== Expand/Collapse (Script Cards) ======
+    function toggleScriptCard(btn) {
+      const card = btn.closest('.script-card');
+      const expandContent = card.querySelector('.card-expand');
+      const icon = btn.querySelector('.expand-icon');
+      expandContent.classList.toggle('open');
+      if (icon) icon.style.transform = expandContent.classList.contains('open') ? 'rotate(180deg)' : '';
+    }
+
+    // ====== Copy Script ======
+    function copyScript(btn) {
+      const textEl = btn.closest('.bg-gray-50, [class*="bg-gray"]').querySelector('p:not(.font-medium)');
+      if (!textEl) return;
+      const text = textEl.textContent.trim();
+      copyToClipboard(text);
+    }
+
+    // ====== Copy All Scripts ======
+    function copyAllScripts() {
+      const allScripts = [
+        '【开场】\n"我最近在工作中有几个感受，不完全是某个团队的问题，更多是产品体系做大以后，协同机制可能需要跟着升级。我想从一线视角提供几个现象和建议，供您参考。"',
+        '\n【议题一：产品下沉】\n"现在产品线比较多，管理层需要关注的事情也很多。我感觉围绕具体产品体验和竞品差异的交流，还可以再多一些。"',
+        '\n【议题二：横向连接】\n"各个产品团队其实都做了不少优秀工作，但团队之间互相了解得不算多，有些好的经验没有充分流动起来。"',
+        '\n【议题三：产品与市场】\n"我感觉现在产品和市场之间还有一点断层。产品做出了能力，但没有完全转化成用户认知；市场和用户的反馈，也没有稳定地回到产品团队。"',
+        '\n【案例：全场景靠边停车】\n"比如我们 Q1 上线的全场景靠边停车，其实是一个很有差异化的能力，但这个亮点没有被集中提炼和传播，很多用户并不知道我们已经做到了什么程度。"',
+        '\n【案例：挂壁公路】\n"最近特斯拉 FSD 在重庆挂壁公路形成热点后，外部团队响应得很快。它不一定直接带来用户转化，但可以借助热点快速提升产品声量。我们不是没有类似能力，而是外部不一定知道。"',
+        '\n【正向案例：智驾大赛】\n"当然，最近智驾大赛这件事我们已经做得明显更好了，包括赛前准备、提前测试以及赛后竞品分析。这说明协同机制只要明确，是能够跑起来的。"',
+        '\n【提出建议】\n"前期不一定马上成立新团队，可以先明确一个产品运营或产品传播接口，用几个重点项目跑通机制，再判断是否需要正式组织化。"',
+        '\n【收尾】\n"我的核心想法不是增加流程，而是希望我们已经做出来的产品能力，能够更快被老板理解、被团队共享、被市场讲清楚，最后被用户真正感知。"'
+      ].join('\n');
+      copyToClipboard(allScripts);
+    }
+
+    // ====== Clipboard Helper ======
+    async function copyToClipboard(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast();
+    }
+
+    function showToast() {
+      const toast = document.getElementById('toast');
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2000);
+    }
+
+    // ====== Active Nav Tracking ======
+    const sections = document.querySelectorAll('section[id]');
+    const navLinks = document.querySelectorAll('.nav-link');
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          navLinks.forEach(link => {
+            link.classList.toggle('active', link.getAttribute('data-section') === id);
+          });
+        }
+      });
+    }, { rootMargin: '-80px 0px -60% 0px', threshold: 0 });
+
+    sections.forEach(section => observer.observe(section));
+
+    // ====== Smooth Nav Click ======
+    navLinks.forEach(link => {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        const targetId = link.getAttribute('href').substring(1);
+        const target = document.getElementById(targetId);
+        if (target) {
+          if (isSimpleMode && target.classList.contains('section-hidden')) {
+            toggleSimpleMode();
+            setTimeout(() => {
+              target.scrollIntoView({ behavior: 'smooth' });
+            }, 100);
+          } else {
+            target.scrollIntoView({ behavior: 'smooth' });
+          }
+        }
+      });
+    });
+  </script>
+</body>
+</html>
